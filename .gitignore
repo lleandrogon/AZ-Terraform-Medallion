@@ -1,0 +1,10 @@
+# Variáveis de ambiente
+var.sh
+var.ps1
+
+# Arquivos terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
