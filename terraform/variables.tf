@@ -16,6 +16,12 @@ variable "data_lake_folders" {
   default     = ["transient", "bronze", "silver", "gold"]
 }
 
+variable "sql_admin_login" {
+  type        = string
+  description = "Login administrador do servidor Azure SQL; não use nomes reservados como admin"
+  default     = "sqlmedallionadmin"
+}
+
 variable "function_runtime_name" {
   type        = string
   description = "Runtime usado pela Azure Function ETL"
@@ -27,3 +33,5 @@ variable "function_runtime_version" {
   description = "Versão do runtime usado pela Azure Function ETL"
   default     = "3.11"
 }
+
+
