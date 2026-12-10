@@ -7,14 +7,14 @@ Projeto de infraestrutura na Azure gerenciado com Terraform. A configuração pr
 - **Resource Group** para os recursos de dados. O ambiente e a região vêm de `terraform/variables.tf`. O ambiente padrão é `prod`.
 - **Storage Account** StorageV2 com redundância LRS e Hierarchical Namespace habilitado (ADLS Gen2). O sufixo do nome é gerado pelo provider `random`.
 - **Filesystem/container** `medallion`, com os diretórios `transient`, `bronze`, `silver` e `gold`.
-- **Servidor lógico do Azure SQL** com sufixo aleatório e um banco General Purpose serverless criado via AzAPI com `useFreeLimit = true` e `AutoPause` ao atingir o limite gratuito.
-- **Azure Data Factory**.
+- **Servidor lógico do Azure SQL** com sufixo aleatório, login administrador configurável (padrão `sqlmedallionadmin`) e um banco General Purpose serverless criado via AzAPI com `useFreeLimit = true` e `AutoPause` ao atingir o limite gratuito.
+- **Azure Data Factory** com sufixo aleatório no nome para evitar colisões globais.
 - **Azure Function App `etl-<sufixo>`** no plano Flex Consumption para hospedar as funções Bronze, Silver e Gold. O runtime padrão é Python 3.11.
 - **Service Plan Flex Consumption** para executar a Function App e uma **Storage Account separada** com container privado para o armazenamento/deploy da Function. Essa conta não é a conta ADLS Gen2.
 - **Tags comuns** (`project`, `environment` e `managedBy`) nos recursos que aceitam tags. O mapa é definido em `terraform/locals.tf` e aplicado explicitamente nos recursos compatíveis.
 - **Outputs** em `terraform/output.tf` para consultar o Resource Group, a Storage Account Gen2, o servidor SQL e a URL da Function App após o apply.
 
-Os recursos estão declarados em Terraform. Revise `terraform plan` antes de aplicar. A oferta gratuita do SQL tem limites mensais e se aplica ao banco; as Storage Accounts, o Data Factory e a Azure Function podem gerar cobranças próprias conforme uso. O login administrativo e a senha do SQL também precisam ser revisados antes do primeiro `apply`: use um nome de login aceito pelo Azure e lembre-se de que a senha gerada é armazenada no state. O nome atual do Data Factory (`adf`) é fixo e precisa ser único globalmente; altere-o se já estiver em uso.
+Os recursos estão declarados em Terraform. Revise `terraform plan` antes de aplicar. A oferta gratuita do SQL tem limites mensais e se aplica ao banco; as Storage Accounts, o Data Factory e a Azure Function podem gerar cobranças próprias conforme uso. A senha do SQL é gerada aleatoriamente e fica armazenada no state. O login pode ser ajustado pela variável `sql_admin_login`; não use nomes reservados como `admin`.
 
 O tier gratuito oferece uma cota mensal de compute e armazenamento. Com `AutoPause`, o banco pausa quando atinge o limite, ficando indisponível até a renovação da cota. Consulte [limites e condições da oferta Azure SQL](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier?view=azuresql) antes de criar recursos.
 
