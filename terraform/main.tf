@@ -50,6 +50,16 @@ resource "azapi_resource" "database" {
   parent_id = azurerm_mssql_server.database_server.id
   location  = azurerm_resource_group.data_rg.location
 
+  retry = {
+    error_message_regex = ["InternalServerError"]
+    interval_seconds    = 10
+    max_interval_seconds = 60
+  }
+
+  timeouts {
+    create = "30m"
+  }
+
   body = {
     sku = {
       name     = "GP_S_Gen5"
