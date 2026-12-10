@@ -7,11 +7,11 @@ Projeto de infraestrutura na Azure gerenciado com Terraform. A configuração pr
 - **Resource Group** para os recursos de dados. O ambiente e a região vêm de `terraform/variables.tf`. O ambiente padrão é `prod`.
 - **Storage Account** StorageV2 com redundância LRS e Hierarchical Namespace habilitado (ADLS Gen2). O sufixo do nome é gerado pelo provider `random`.
 - **Filesystem/container** `medallion`, com os diretórios `transient`, `bronze`, `silver` e `gold`.
-- **Azure SQL logical server** com sufixo aleatório e um banco General Purpose serverless criado via AzAPI com `useFreeLimit = true` e `AutoPause` ao atingir o limite gratuito.
+- **Servidor lógico do Azure SQL** com sufixo aleatório e um banco General Purpose serverless criado via AzAPI com `useFreeLimit = true` e `AutoPause` ao atingir o limite gratuito.
 - **Azure Data Factory**.
-- **Azure Function App `etl`** no plano Flex Consumption para hospedar as funções Bronze, Silver e Gold. O runtime padrão é Python 3.11.
+- **Azure Function App `etl-<sufixo>`** no plano Flex Consumption para hospedar as funções Bronze, Silver e Gold. O runtime padrão é Python 3.11.
 - **Service Plan Flex Consumption** para executar a Function App e uma **Storage Account separada** com container privado para o armazenamento/deploy da Function. Essa conta não é a conta ADLS Gen2.
-- **Tags comuns** para identificar projeto, ambiente e gerenciamento Terraform nos recursos que aceitam tags. O mapa é definido em `terraform/locals.tf` e aplicado explicitamente nos recursos compatíveis.
+- **Tags comuns** (`project`, `environment` e `managedBy`) nos recursos que aceitam tags. O mapa é definido em `terraform/locals.tf` e aplicado explicitamente nos recursos compatíveis.
 - **Outputs** em `terraform/output.tf` para consultar o Resource Group, a Storage Account Gen2, o servidor SQL e a URL da Function App após o apply.
 
 Os recursos estão declarados em Terraform. Revise `terraform plan` antes de aplicar. A oferta gratuita do SQL tem limites mensais e se aplica ao banco; as Storage Accounts, o Data Factory e a Azure Function podem gerar cobranças próprias conforme uso. O login administrativo e a senha do SQL também precisam ser revisados antes do primeiro `apply`: use um nome de login aceito pelo Azure e lembre-se de que a senha gerada é armazenada no state. O nome atual do Data Factory (`adf`) é fixo e precisa ser único globalmente; altere-o se já estiver em uso.
@@ -25,7 +25,7 @@ O tier gratuito oferece uma cota mensal de compute e armazenamento. Com `AutoPau
 - Assinatura Azure e permissões para criar os recursos
 - Registro de aplicativo (Service Principal) no Microsoft Entra ID para autenticação
 
-O projeto usa os providers `azurerm` (versão `>= 4.34.0` e `< 5.0.0`), `random` e `azapi`. A versão mínima do AzureRM é necessária para o recurso Flex Consumption. O `terraform init -upgrade` instala uma versão compatível dos providers e configura o backend remoto.
+O projeto usa os providers `azurerm` (versão `>= 4.34.0` e `< 5.0.0`), `random` e `azapi`. A versão mínima do AzureRM é necessária para o recurso Flex Consumption. O Terraform registra as versões selecionadas em `terraform/.terraform.lock.hcl`; mantenha esse arquivo no Git para que os colaboradores usem as mesmas versões. No fluxo normal, basta executar `terraform init`. Use `terraform init -upgrade` somente quando quiser atualizar as versões selecionadas dos providers.
 
 ## Autenticação
 
@@ -58,9 +58,9 @@ Não coloque segredos nos arquivos de exemplo nem no Git. A senha aleatória do 
 
 ## Backend remoto
 
-O backend deste checkout já foi criado e `terraform init` foi concluído. A configuração está em `terraform/backend.tf`; os nomes do Resource Group, Storage Account, container e `key` identificam onde o state é salvo. Cada pessoa que clonar o projeto deve configurar seu próprio backend e ter acesso a ele antes de executar `terraform init`.
+O state remoto é armazenado em um container Blob. Cada pessoa que clonar o projeto deve criar seu próprio backend e configurar `terraform/backend.tf` com os valores desse backend antes de executar `terraform init`. Não use o backend de outra pessoa: o state contém informações da infraestrutura e pode incluir dados sensíveis.
 
-Os scripts `backend/backend.ps1` e `backend/backend.sh` fazem o bootstrap de um backend: criam Resource Group, Storage Account e container `tfstate`, habilitam versionamento e atribuem **Storage Blob Data Contributor** ao Service Principal indicado por `ARM_CLIENT_ID`. A identidade autenticada com `az login` precisa de permissões para criar os recursos e atribuições RBAC.
+Os scripts `backend/backend.ps1` e `backend/backend.sh` fazem o bootstrap de um backend: criam Resource Group, Storage Account e container (por padrão, `tfstate`), habilitam versionamento e atribuem **Storage Blob Data Contributor** ao Service Principal indicado por `ARM_CLIENT_ID`. A identidade autenticada com `az login` precisa de permissões para criar os recursos e atribuições RBAC.
 
 Exemplo no PowerShell, a partir da raiz do repositório:
 
@@ -76,6 +76,8 @@ az account set --subscription "<subscription-id>"
 
 O nome da Storage Account precisa ser único globalmente; substitua o exemplo por um nome disponível.
 
+Depois de executar o script, use os nomes informados por ele para preencher `resource_group_name`, `storage_account_name` e `container_name` em `terraform/backend.tf`. O parâmetro `key` não é criado pelo script: escolha um nome para o blob do state, único para este projeto e ambiente. Esses campos são identificadores do backend, não credenciais. A autenticação é feita pelo Microsoft Entra ID, usando as variáveis `ARM_*` ou a sessão Azure CLI configurada para o Terraform.
+
 Exemplo no Bash:
 
 ```bash
@@ -85,15 +87,15 @@ az account set --subscription "<subscription-id>"
 bash ./backend/backend.sh rg-terraform-state-dev brazilsouth sttfstatedev12345
 ```
 
-O script atribui acesso ao backend no container `tfstate`. Essa função não concede, por si só, acesso de dados à Storage Account ADLS Gen2 criada pelo projeto. Se usar autenticação Entra ID para filesystem e diretórios, configure `storage_use_azuread = true` no provider `azurerm` e conceda ao Service Principal **Storage Blob Data Contributor** na Storage Account do Data Lake.
+O script atribui acesso ao backend no container configurado (por padrão, `tfstate`). Essa função não concede, por si só, acesso de dados à Storage Account ADLS Gen2 criada pelo projeto. Se usar autenticação Entra ID para filesystem e diretórios, configure `storage_use_azuread = true` no provider `azurerm` e conceda ao Service Principal **Storage Blob Data Contributor** na Storage Account do Data Lake.
 
 ## Inicializar e aplicar
 
-Carregue as variáveis conforme a seção de autenticação e rode Terraform dentro de `terraform/`. Como a configuração do provider AzureRM exige uma versão mais nova para o Flex Consumption, use `-upgrade` na inicialização:
+Carregue as variáveis conforme a seção de autenticação e rode Terraform dentro de `terraform/`:
 
 ```powershell
 cd .\terraform
-terraform init -upgrade
+terraform init
 terraform fmt
 terraform validate
 terraform plan -var='environment=["dev"]'
@@ -116,10 +118,9 @@ A Function App recebe um nome globalmente único com sufixo aleatório. O runtim
 │   └── backend.sh
 ├── scripts/
 │   ├── var.example.ps1
-│   ├── var.example.sh
-│   ├── var.ps1
-│   └── var.sh
+│   └── var.example.sh
 └── terraform/
+    ├── .terraform.lock.hcl
     ├── backend.tf
     ├── locals.tf
     ├── main.tf
@@ -128,3 +129,5 @@ A Function App recebe um nome globalmente único com sufixo aleatório. O runtim
     ├── random.tf
     └── variables.tf
 ```
+
+O arquivo `terraform/.terraform.lock.hcl`, gerado pelo `terraform init`, também deve ser mantido no Git. O diretório `terraform/.terraform/` é cache local e não deve ser versionado.
